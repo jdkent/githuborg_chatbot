@@ -1,0 +1,285 @@
+# ==========================================================
+# Minimal Software Design Template (with guidance)
+# ==========================================================
+# This template is meant to be:
+# - Fast to fill out (first pass in ~10–15 minutes)
+# - Iterative (you can refine sections over time)
+# - Friendly for both humans and AI agents
+# ----------------------------------------------------------
+
+meta:
+  # Short, human-readable name for the project.
+  project_name: "GitHub Org Priority Chatbot"
+  # One or two sentences describing what this project does.
+  description: "LLM assistant that ingests a GitHub org’s code/issues/PRs/projects/wikis/discussions plus external documents into a vector store to answer prioritization and planning questions."
+  # Version or iteration label for this design document (e.g., "v0.1", "mvp-pass-1").
+  iteration: "v0.1"
+  # Date this file was last updated (e.g., "2025-11-13").
+  updated: "2025-11-30"
+
+purpose:
+  # In 2–4 sentences: What problem are you solving and why?
+  problem: "Engineering and product teams lack a unified, searchable view of all organization knowledge across GitHub artifacts and external documents. Prioritization and planning rely on scattered context and manual synthesis. A provider-agnostic LLM that reads org assets and surfaces relationships can focus teams on the most impactful work."
+  # 3–7 concrete goals (what success looks like). These should be outcome-focused.
+  # Example: "Automate ingestion of 100+ studies per batch with <5% manual fixes."
+  goals:
+    - Ingest and normalize code, issues, PRs, wikis, discussions, milestones, and projects across a GitHub org.
+    - Embed all artifacts into a vector database for semantic search, retrieval, and summarization.
+    - Enable provider-agnostic LLM querying (cloud or local) to guide prioritization decisions.
+    - Support ingestion and chunking of external documents with metadata linking to the org.
+    - Expose links/graph edges between related artifacts (issues↔PRs↔discussions) for richer answers.
+    - Bias retrieval and answers toward the most recent, authoritative artifacts when multiple sources overlap.
+    - Provide time-bounded summaries of org activity to show what changed in a selected period.
+  # What this project explicitly will NOT do (to prevent scope creep).
+  # Example: "Will not provide a web UI in v1."
+  non_goals:
+    - Execute mutations on GitHub (e.g., merging PRs, editing issues) in MVP.
+    - Provide a full-featured web UI; focus on CLI/API.
+    - Replace source-of-truth planning tools; aims to inform them.
+    - Require write scopes on GitHub tokens; MVP operates read-only.
+  # Who is this for? Short descriptions of the main users or personas.
+  # Example: ["Data engineer running ingestion pipelines", "Researcher using the CLI"]
+  users:
+    - Engineering managers and tech leads planning sprints/roadmaps.
+    - Product managers and TPMs triaging priorities across teams.
+    - Developers searching for context on issues/PRs/discussions.
+    - Ops/enablement maintaining org knowledge hygiene.
+
+constraints:
+  # Key functional requirements: capabilities the system must have.
+  # Example: ["Must process a batch of IDs end-to-end", "Must support retries per item"]
+  functional:
+    - Fetch GitHub org artifacts (repos, code snapshots, issues, PRs, comments, reviews, discussions, projects, milestones, wikis) via API.
+    - Ingest external documents (files/URLs) with chunking, metadata, and optional link following.
+    - Generate embeddings via pluggable providers (local models or hosted).
+    - Store embeddings and metadata in a vector DB with filtering and hybrid search.
+    - Serve query/answer endpoint and CLI with retrieval-augmented generation.
+    - Build and expose relationship graph edges where links exist (issue references, PR links, URLs).
+    - Retain artifacts regardless of open/closed/merged state and expose status in metadata and answers.
+    - Attach chunk-level provenance metadata (artifact type/id, repo, path, URL) to every embedding for filtering and citation.
+    - Support incremental updates via GitHub webhooks (issues/PRs/discussions open/close, comments, commits) or polling to refresh vectors and graph edges.
+    - Summarize and link activity over a time window (issues/PRs/discussions/commits) with citations.
+  # Non-functional requirements: performance, scale, reliability, UX, etc.
+  # Example: ["Process 100 items/hour", "Retries must not corrupt data"]
+  non_functional:
+    - Handle orgs up to hundreds of repos and tens of thousands of artifacts incrementally.
+    - Respect GitHub rate limits with backoff and caching of unchanged artifacts.
+    - Configurable offline/local LLM and embedding options (no external calls when disabled).
+    - Deterministic, replayable ingestion runs with checkpoints.
+    - Secure handling of tokens and private content; no secrets in logs.
+    - Recency-aware ranking so newer chunks/threads supersede stale discussions on the same feature.
+  # Things you are assuming are true but might not be.
+  # Example: ["Neurostore API is available", "Input IDs are valid DOIs"]
+  assumptions:
+    - GitHub API tokens with org read scopes are available.
+    - Vector DB (e.g., pgvector, Qdrant, Chroma) can be provisioned locally or remotely.
+    - External documents are accessible via file paths or URLs and permitted to process.
+    - Stakeholders are comfortable with summaries derived from private org content.
+  # Obvious risks or failure points.
+  # Example: ["External APIs might rate-limit us", "PDF parsing may be brittle"]
+  risks:
+    - GitHub rate limits or API changes impacting ingestion completeness.
+    - Large codebases ballooning embedding costs/storage.
+    - Hallucinated links or priorities if retrieval is shallow or stale.
+    - Sensitive content leakage if access controls are misconfigured.
+    - PDF/HTML parsing brittleness leading to poor chunks.
+
+mvp:
+  # Features absolutely required for a first usable version.
+  # Think "if we don't have this, it's not worth shipping."
+  must_have:
+    - GitHub org ingestion of repos (code snapshots), issues, PRs, discussions, wikis, projects, milestones, comments.
+    - External document ingestion with chunking and metadata tagging.
+    - Pluggable embedding generation and vector storage with semantic search.
+    - Retrieval-augmented Q&A via CLI/API using provider-agnostic LLMs.
+    - Basic relationship extraction from GitHub links (issue↔PR, PR↔repo, references in descriptions/comments).
+    - Incremental re-sync to avoid reprocessing unchanged artifacts.
+    - Time-bounded activity summary queries (e.g., last week/quarter) with linked artifacts.
+  # Nice-to-have features that can be deferred if needed.
+  nice_to_have:
+    - Link-following in external docs to auto-expand related context and graph edges.
+    - Scheduled ingestion runs and freshness dashboards.
+    - Hybrid BM25 + vector retrieval and reranking.
+    - Lightweight UI notebook or minimal web console for queries.
+    - Multi-tenant org configs.
+  # Ideas for later versions or expansions beyond MVP.
+  future:
+    - Action-taking agent (create issues, draft PR comments) with approval gating.
+    - Rich knowledge graph visualization and path-aware retrieval.
+    - Multi-org federation and cross-org insights.
+    - Fine-tuning or adapters on org data for improved alignment.
+
+domain:
+  # Key domain concepts/entities in your system.
+  # Example: ["Article", "Table", "Analysis", "Study"]
+  entities:
+    - Repository, FileSnapshot, CodeChunk
+    - Issue, PullRequest, Discussion, Comment, Review
+    - Project, Milestone, WikiPage
+    - ExternalDocument, DocumentChunk
+    - EmbeddingRecord, VectorIndex
+    - LinkEdge (source, target, relation)
+    - Query, RetrievedContext, Answer
+  # How those entities relate (informal is fine).
+  # Example: ["Article 1--N Table", "Study 1--N Analysis"]
+  relationships:
+    - Repository 1--N FileSnapshot; FileSnapshot 1--N CodeChunk
+    - Repository 1--N Issue; Repository 1--N PullRequest; PR 1--N Review; Issue/PR 1--N Comment
+    - Issue/PR/Discussion may link to each other via references; LinkEdge captures relation type.
+    - Project/Milestone aggregate Issues/PRs.
+    - ExternalDocument 1--N DocumentChunk; DocumentChunk -> EmbeddingRecord
+    - Query -> RetrievedContext -> Answer with citations to LinkEdges and artifacts.
+  # Rough shapes of important data structures (JSON-like or Python dict style).
+  # Example: ["Article = {id, title, doi}", "Analysis = {id, study_id, coordinates: []}"]
+  data_shapes:
+    - "EmbeddingRecord = {id, source_type, source_id, parent_issue_id?, parent_pr_id?, org, repo, path, url, title, chunk, embedding, tags: {}, status, updated_at}"
+    - "LinkEdge = {id, from_type, from_id, to_type, to_id, relation, evidence: [url], weight}"
+    - "QueryRequest = {prompt, filters: {org, repo, type, status, tags, since?, until?}, top_k, graph_depth}"
+    - "Answer = {text, citations: [{source_id, url, snippet}], related: [LinkEdge]}"
+
+interfaces:
+  # Publicly exposed functions/classes/modules or endpoints.
+  # Example: ["run_pipeline(config) -> Result", "POST /v1/ingest"]
+  public_api:
+    - "Orchestrator.ingest_org(org_name, config) -> IngestReport (uses GitHubSourceAdapter, DocumentLoader/Chunker, EmbeddingService, VectorStore, GraphBuilder)"
+    - "Orchestrator.ingest_documents(paths|urls, metadata) -> IngestReport"
+    - "GraphBuilder.build(org_name, config) -> GraphSummary"
+    - "QAService.query(prompt, filters, graph_depth) -> Answer (via Retriever + VectorStore)"
+    - "VectorStore.list_artifacts(filters) -> [ArtifactSummary]"
+  # CLI commands and flags, if any.
+  # Example: ["ns-ingest run --config PATH", "ns-ingest stage --name download"]
+  cli:
+    - githuborg-chatbot ingest org --org ORG --token $GITHUB_TOKEN [--repos r1,r2] [--since ISO]
+    - githuborg-chatbot ingest docs --path PATH --url URL [--metadata k=v]
+    - githuborg-chatbot graph build --org ORG [--depth N]
+    - githuborg-chatbot query "What should we prioritize next sprint?" [--repo r1] [--graph-depth 2]
+    - githuborg-chatbot list artifacts --org ORG [--type issue,pr,discussion]
+  # High-level flows: how users or other systems interact with this.
+  # Example: ["User runs CLI -> pipeline runs stages -> results written to disk"]
+  behavior_flows:
+    - Ingestion: fetch GitHub artifacts -> chunk content -> embed -> upsert into vector DB -> store metadata and link edges -> checkpoint.
+    - External docs: load files/URLs -> parse -> chunk -> embed -> upsert -> optional link following to expand graph.
+    - Query: receive prompt -> apply filters -> retrieve top-k vectors + graph neighbors -> LLM synthesis -> return answer with citations.
+    - Graph build: scan artifacts for references -> create LinkEdges -> persist for retrieval.
+  # How errors appear to callers, and what they mean.
+  # Example: ["Per-item errors logged and skipped", "Fatal config errors abort early"]
+  errors:
+    - Authentication errors for GitHub tokens are fatal and surfaced with remediation hints.
+    - Rate-limit or transient HTTP errors trigger retries/backoff; per-item failures logged and skipped.
+    - Parsing/chunking failures reported per document with partial success allowed.
+    - Missing embeddings/providers return clear provider config errors.
+
+architecture:
+  # Overall style: "monolith", "modular pipeline", "microservices", "plugin-based", etc.
+  style: "Modular pipeline with pluggable providers (embeddings/LLM/vector DB)."
+  # The main components and their responsibilities.
+  # Example: ["Orchestrator", "Downloader", "Extractor", "Uploader"]
+  components:
+    - Orchestrator: coordinates ingestion runs, checkpoints, scheduling hooks.
+    - GitHubSourceAdapter: fetches org artifacts with pagination, diffing, and caching.
+    - DocumentLoader/Chunker: parses files/URLs and splits text/code.
+    - EmbeddingService: wraps provider-agnostic embedding generation.
+    - VectorStore: abstraction over pgvector/Qdrant/Chroma with filters.
+    - GraphBuilder: extracts references/links and stores LinkEdges.
+    - Retriever: hybrid search (vector + keyword) with metadata filters.
+    - QAService: RAG pipeline and prompt templates for prioritization.
+    - Interfaces: CLI and optional FastAPI service layer.
+  # One or two main flows between components.
+  # Example: ["Orchestrator -> Downloader -> Extractor -> Uploader"]
+  flow:
+    - Ingest flow: Orchestrator -> GitHubSourceAdapter/DocumentLoader -> Chunker -> EmbeddingService -> VectorStore -> GraphBuilder.
+    - Query flow: Interface -> Retriever (+Graph) -> QAService -> Answer with citations/links.
+
+technology:
+  # Primary language(s), e.g. "Python 3.11".
+  language: "Python 3.11+"
+  # Important libraries/frameworks you'll rely on.
+  # Example: ["pydantic", "httpx", "rich", "sqlalchemy"]
+  libraries:
+    - httpx or PyGithub for GitHub API
+    - pydantic for data models
+    - langchain or llama-index for RAG plumbing (pluggable)
+    - sentence-transformers/fastembed for embeddings; optional OpenAI/Anthropic adapters
+    - docling for document parsing/ingestion
+    - FastAPI for service; Typer for CLI
+    - networkx/igraph for graph operations; rich/loguru for logging
+  # What you use for persistence or storage.
+  # Example: ["Local filesystem", "PostgreSQL", "S3 bucket"]
+  storage:
+    - Vector DB: prioritize open-source (pgvector/PostgreSQL, Qdrant, Chroma) as swappable backends; avoid paid-proprietary by default
+    - Metadata DB: PostgreSQL tables or the vector store’s metadata layer
+    - Object storage for raw artifacts/snapshots (local fs or S3-compatible)
+  # Where this runs: local, Docker, Kubernetes, serverless, etc.
+  deployment_target: "Local and docker-compose; optional Kubernetes for hosted service."
+
+security:
+  # Any sensitive data involved (if any). If none, say ["None"].
+  # Example: ["API keys", "User tokens"]
+  sensitive_data:
+    - GitHub access tokens
+    - Private repository content and comments
+    - External documents that may contain confidential info
+  # How authentication/authorization is handled (even if minimal).
+  # Example: "API keys via env vars", "OIDC for web service"
+  auth: "GitHub PAT via env/config (.env.example documents required vars); read-only scopes for MVP; service/API protected with token-based auth; local-only mode skips network calls."
+  # Notes on privacy, compliance, or things to watch out for.
+  # Example: "No PHI; only public articles", "Must respect API rate limits and TOS"
+  privacy_notes: "Respect org data handling rules; avoid logging sensitive content; comply with GitHub TOS and any export controls; support self-hosted LLM to keep data in-network."
+
+development:
+  # How you plan to test: unit, integration, e2e, property-based, etc.
+  # Example: ["Unit tests for each stage", "Integration test for full pipeline"]
+  testing:
+    - Unit tests for chunking, link extraction, and provider abstractions.
+    - Integration tests using pytest + pytest-recording/VCR fixtures against GitHub API and local vector DB (prefer recordings over mocks).
+    - E2E smoke test: ingest small repo + query path.
+    - Performance test on batch ingestion to validate rate limits and memory.
+  # Rough folder/module organization. Can be high-level only.
+  # Example: ["project_name/", "project_name/domain", "project_name/stages", "tests/"]
+  folder_structure:
+    - githuborg_chatbot/
+    - githuborg_chatbot/config: settings models, env loading
+    - githuborg_chatbot/sources/github: GitHubSourceAdapter (API client), WebhookHandler, serializers, caching
+    - githuborg_chatbot/documents: DoclingDocumentLoader, Chunker strategies, file/URL handlers
+    - githuborg_chatbot/embeddings: EmbeddingService, provider adapters (local models, OpenAI, Anthropic), batching
+    - githuborg_chatbot/vectorstore: VectorStore interface + pgvector/Qdrant/Chroma implementations, metadata filters
+    - githuborg_chatbot/graph: LinkEdge models, GraphBuilder, graph storage/query helpers
+    - githuborg_chatbot/query: Retriever (hybrid), QAService (RAG pipeline, prompt templates), rerankers
+    - githuborg_chatbot/cli: Typer commands wiring to Orchestrator/QAService/GraphBuilder
+    - githuborg_chatbot/orchestrator.py: Orchestrator class coordinating ingest runs/checkpoints
+    - tests/: unit, integration (pytest-recording), e2e smoke
+  # Coding conventions, style, or rules of thumb you want to follow.
+  # Example: ["PEP8", "Type hints required", "No network calls in unit tests"]
+  conventions:
+    - Type hints required; pydantic models for IO boundaries.
+    - No live network calls in unit tests; use fixtures/recordings.
+    - Log structured events; no secrets in logs.
+    - Prefer pure functions for chunking/parsing for testability.
+    - Maintain .env.example enumerating required env vars (e.g., GITHUB_TOKEN with read scopes) for local/dev use.
+
+operations:
+  # What gets logged and how. Focus on what you need to debug issues.
+  # Example: ["Log per-item failures with IDs", "Log stage start/end"]
+  logging:
+    - Stage start/end, item counts, and rate-limit waits.
+    - Per-item failures with artifact IDs/URLs.
+    - Embedding/provider usage and latency.
+    - Retrieval results and selected contexts for debugging (with redaction).
+  # Any metrics or counters you care about (can be simple).
+  # Example: ["items_processed", "stage_failure_rate"]
+  metrics:
+    - artifacts_ingested_total by type
+    - embeddings_generated_total and duration
+    - ingestion_failures_total
+    - retrieval_hit_rate and latency
+    - staleness_age_seconds since last sync
+  # How you ship and run the project: commands or pipelines.
+  # Example: "GitHub Actions CI", "docker-compose up", "Manual `python -m ...`"
+  deployment: "docker-compose for vector DB + API; GitHub Actions for tests/lint; optional Helm chart later."
+  # Notes for future you: how to debug common problems or recover.
+  # Example: ["If ingestion fails, re-run stage X", "Check logs at PATH for errors"]
+  runbook_notes:
+    - If GitHub rate-limited, wait/reset or lower concurrency; inspect retry headers.
+    - If embeddings fail, check provider credentials and batch size; fall back to local model.
+    - If vector DB corrupt, rebuild from cached artifacts/snapshots.
+    - For stale data, rerun ingest with --since last_updated checkpoint.
